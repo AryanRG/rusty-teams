@@ -1,0 +1,74 @@
+# Only in this fork: tests both branches of the change. Same setup as test.yml.
+name: Fork tests
+on:
+  push:
+    branches: ["ci/tests"]
+permissions:
+  contents: read
+concurrency:
+  group: fork-tests
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  RUST_TOOLCHAIN: 1.100.1
+jobs:
+  linux:
+    name: Linux ${{ matrix.part.name }} (${{ matrix.ref }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [feat/mcp-get-file, local/v0.12.0-get-file]
+        part:
+          - { name: mcp, args: "-p mcp" }
+          - { name: agents, args: "-p app-agents-state" }
+          - { name: all, args: "" }
+    env:
+      CC: clang-21
+      CXX: clang++-21
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang-21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: ./.github/actions/setup-linux
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: "linux-${{ matrix.part.name }}", cache-on-failure: true }
+      - name: Fetch the embedded libonnxruntime.so
+        run: |
+          so="$(scripts/fetch-onnxruntime.sh)"
+          echo "CALLING_ONNXRUNTIME_SO=$so" >> "$GITHUB_ENV"
+      - run: cargo test --no-fail-fast ${{ matrix.part.args }}
+  windows:
+    name: Windows all (${{ matrix.ref }})
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [feat/mcp-get-file, local/v0.12.0-get-file]
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: windows, cache-on-failure: true }
+      - uses: ./.github/actions/setup-windows
+      - run: cargo test --no-fail-fast --config "patch.crates-io.gpui-pre-windows.path=\"$GPUI_PRE_WINDOWS_PATCHED\""
+  macos:
+    name: macOS changed crates (local/v0.12.0-get-file)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: local/v0.12.0-get-file, persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: macos-tests, cache-on-failure: true }
+      - run: cargo test --no-fail-fast -p mcp -p graph -p teams-core -p app-agents-state
