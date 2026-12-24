@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -5,12 +6,13 @@ use chatsvc::{Attendee, Calendar, NewEvent, Repeat, ShowAs, Transcripts};
 use chrono::{DateTime, Utc};
 use mcp::{
     BusySlot, CreatedMeeting, EncodedImage, Meeting, MeetingDraft, MessageExtras,
-    PersonAvailability, SourceError, SourceFuture, TeamsSource, Transcript, TranscriptTurn,
+    PersonAvailability, SavedFile, SourceError, SourceFuture, TeamsSource, Transcript,
+    TranscriptTurn,
 };
 use store::{MessageRecord, Store};
 use teams_core::CoreEvent;
 
-use super::extras::{image_kind, message_extras};
+use super::extras::{attached_files, image_kind, message_extras};
 use super::image_scale::downscale;
 use crate::backend::Engine;
 
@@ -20,6 +22,7 @@ const GUEST_ORG_NO_CALENDAR: &str = "the calendar is not available while a guest
 pub struct AppSource {
     store: Arc<Store>,
     engine: OnceLock<Arc<Engine>>,
+    files_folder: OnceLock<PathBuf>,
 }
 
 impl AppSource {
@@ -27,10 +30,15 @@ impl AppSource {
         AppSource {
             store,
             engine: OnceLock::new(),
+            files_folder: OnceLock::new(),
         }
     }
 
-    pub fn set_engine(&self, engine: Arc<Engine>) -> bool {
+    /// `files_folder`: where `get_file` saves.
+    pub fn set_engine(&self, engine: Arc<Engine>, files_folder: Option<PathBuf>) -> bool {
+        if let Some(folder) = files_folder {
+            let _ = self.files_folder.set(folder);
+        }
         self.engine.set(engine).is_ok()
     }
 
@@ -147,6 +155,26 @@ impl TeamsSource for AppSource {
                 width: scaled.width,
                 height: scaled.height,
             })
+        })
+    }
+
+    fn file<'a>(
+        &'a self,
+        message: &'a MessageRecord,
+        file_id: &'a str,
+        max_edge: u32,
+    ) -> SourceFuture<'a, SavedFile> {
+        Box::pin(async move {
+            let engine = self.engine()?;
+            let folder = self
+                .files_folder
+                .get()
+                .ok_or_else(|| SourceError::Failed("there is no folder for files".to_owned()))?;
+            let (_, card) = attached_files(message)
+                .into_iter()
+                .find(|(id, _)| id.as_deref() == Some(file_id))
+                .ok_or_else(|| SourceError::Failed(format!("unknown file_id {file_id}")))?;
+            super::files::download(engine, &card, folder, max_edge).await
         })
     }
 
