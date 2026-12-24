@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [feat/mcp-get-file, local/v0.12.0-get-file]
+        ref: [feat/mcp-get-file]
         part:
           - { name: mcp, args: "-p mcp" }
           - { name: agents, args: "-p app-agents-state" }
@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [feat/mcp-get-file, local/v0.12.0-get-file]
+        ref: [feat/mcp-get-file]
     defaults:
       run: { shell: bash }
     steps:
@@ -61,14 +61,23 @@ jobs:
       - uses: ./.github/actions/setup-windows
       - run: cargo test --no-fail-fast --config "patch.crates-io.gpui-pre-windows.path=\"$GPUI_PRE_WINDOWS_PATCHED\""
   macos:
-    name: macOS changed crates (local/v0.12.0-get-file)
+    name: macOS changed crates (feat/mcp-get-file)
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: local/v0.12.0-get-file, persist-credentials: false }
+        with: { ref: feat/mcp-get-file, persist-credentials: false }
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with: { toolchain: "${{ env.RUST_TOOLCHAIN }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { shared-key: macos-tests, cache-on-failure: true }
       - run: cargo test --no-fail-fast -p mcp -p graph -p teams-core -p app-agents-state
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: feat/mcp-get-file, persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}", components: rustfmt }
+      - run: cargo fmt && git diff --exit-code
