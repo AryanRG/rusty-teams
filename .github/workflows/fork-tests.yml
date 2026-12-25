@@ -1,8 +1,9 @@
 # Only in this fork: tests both branches of the change. Same setup as test.yml.
 name: Fork tests
 on:
+  workflow_dispatch:
   push:
-    branches: ["ci/tests"]
+    branches: ["ci/**"]
 permissions:
   contents: read
 concurrency:
