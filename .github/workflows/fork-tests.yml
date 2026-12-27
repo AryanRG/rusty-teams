@@ -1,0 +1,123 @@
+# Fork-only checks for one feature revision.
+name: Attachment checks
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+concurrency:
+  group: fork-tests-${{ github.sha }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  RUST_TOOLCHAIN: 1.100.1
+jobs:
+  linux:
+    name: Linux ${{ matrix.part.name }} (${{ matrix.ref }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [7ba2b62ff506b591124b56448d570b7f136172ce]
+        part:
+          - { name: changed, args: "-p mcp -p app-base -p app-agents-state -p app-settings -p command-line" }
+    env:
+      CC: clang-21
+      CXX: clang++-21
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang-21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: ./.github/actions/setup-linux
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: "linux-${{ matrix.part.name }}", cache-on-failure: true }
+      - name: Fetch the embedded libonnxruntime.so
+        run: |
+          so="$(scripts/fetch-onnxruntime.sh)"
+          echo "CALLING_ONNXRUNTIME_SO=$so" >> "$GITHUB_ENV"
+      - run: cargo test --no-fail-fast ${{ matrix.part.args }}
+  windows:
+    name: Windows MCP (${{ matrix.ref }})
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [7ba2b62ff506b591124b56448d570b7f136172ce]
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: windows, cache-on-failure: true }
+      - uses: ./.github/actions/setup-windows
+      - run: cargo test -p mcp --no-fail-fast --config "patch.crates-io.gpui-pre-windows.path=\"$GPUI_PRE_WINDOWS_PATCHED\""
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: build
+          save-if: false
+
+      # scripts/build-macos.sh builds the aarch64-apple-darwin binary and wraps
+      # it in a .app with the icon (README "Quick start"); it needs Xcode CLT only.
+      - name: Build
+        run: scripts/build-macos.sh crates/app teams
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: teams-macos
+          path: target/aarch64-apple-darwin/release/teams-macos.zip
+
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: 7ba2b62ff506b591124b56448d570b7f136172ce, persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}", components: rustfmt }
+      - run: cargo fmt && git diff --exit-code
+  screenshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CC: clang-21
+      CXX: clang++-21
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang-21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: 7ba2b62ff506b591124b56448d570b7f136172ce, persist-credentials: false }
+      - uses: ./.github/actions/setup-linux
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with: { toolchain: "${{ env.RUST_TOOLCHAIN }}" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: linux-shot, cache-on-failure: true }
+      - run: sudo apt-get install -y xvfb xdotool imagemagick mesa-vulkan-drivers x11-utils
+      - run: echo "CALLING_ONNXRUNTIME_SO=$(scripts/fetch-onnxruntime.sh)" >> "$GITHUB_ENV"
+      - run: cargo build -p app
+      - run: |
+          mkdir -p shots
+          start=("mousemove 500 400" "key ctrl+comma" "sleep 1" "mousemove 168 138" "click 1" "type allowed folders" "sleep 1")
+          scripts/headless-shot.sh "$PWD/shots/off.png" --window 1280x800 -- "${start[@]}"
+          scripts/headless-shot.sh "$PWD/shots/on.png" --window 1280x800 -- "${start[@]}" "mousemove 714 212" "click 1" "mousemove 312 370"
+      - run: cargo t layout_guard
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: shots, path: shots }
