@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-        with: { ref: "b844a9c51ee1a25bf8437f18071500807d456929", persist-credentials: false }
+        with: { ref: "ba6d395b9c9342f3a425c6ae21f93d2de7bbf434", persist-credentials: false }
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
